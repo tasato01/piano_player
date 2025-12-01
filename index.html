@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>Web Synthesia Prototype</title>
+    <style>
+        body { margin: 0; background: #222; overflow: hidden; color: white; font-family: sans-serif; }
+        canvas { display: block; margin: 0 auto; background: #333; }
+        #instructions { position: absolute; top: 10px; left: 10px; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+<div id="instructions">
+    <h1>Web Synthesia Proto</h1>
+    <p>キーボードの [A] [S] [D] [F] [G] [H] [J] [K] を押して演奏してください</p>
+    <p>画面をクリックしてオーディオを有効化してください</p>
+</div>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    // --- 設定 ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // 画面サイズ設定
+    canvas.width = 800;
+    canvas.height = 600;
+
+    // 白鍵の設定 (C4, D4, E4, F4, G4, A4, B4, C5)
+    const keys = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k'];
+    const frequencies = [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88, 523.25];
+    const keyWidth = canvas.width / keys.length;
+    const keyHeight = 120;
+    
+    // 状態管理
+    let activeKeys = new Array(keys.length).fill(false);
+    let fallingNotes = [];
+    let audioCtx = null;
+
+    // --- 音声処理 (Web Audio API) ---
+    function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+    }
+
+    function playTone(freq) {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine'; // 音色（sine, square, sawtooth, triangle）
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 1);
+    }
+
+    // --- ゲームループ関連 ---
+    
+    // ノーツを生成するクラス
+    class Note {
+        constructor(lane) {
+            this.lane = lane; // 0 ~ 7
+            this.y = -50;
+            this.width = keyWidth - 4;
+            this.height = 40;
+            this.speed = 3;
+            this.color = `hsl(${lane * 40}, 70%, 60%)`;
+        }
+
+        update() {
+            this.y += this.speed;
+        }
+
+        draw() {
+            ctx.fillStyle = this.color;
+            ctx.fillRect(this.lane * keyWidth + 2, this.y, this.width, this.height);
+        }
+    }
+
+    // ランダムにノーツを降らせる
+    setInterval(() => {
+        const lane = Math.floor(Math.random() * keys.length);
+        fallingNotes.push(new Note(lane));
+    }, 800);
+
+    function draw() {
+        // 背景クリア
+        ctx.fillStyle = '#333';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 1. 鍵盤の描画
+        for (let i = 0; i < keys.length; i++) {
+            // キーが押されているときは色を変える
+            ctx.fillStyle = activeKeys[i] ? '#ffeb3b' : 'white';
+            ctx.fillRect(i * keyWidth + 1, canvas.height - keyHeight, keyWidth - 2, keyHeight);
+            
+            // キー文字の表示
+            ctx.fillStyle = '#333';
+            ctx.font = '20px Arial';
+            ctx.fillText(keys[i].toUpperCase(), i * keyWidth + keyWidth/2 - 8, canvas.height - 20);
+        }
+
+        // 2. 落下ノーツの処理
+        for (let i = fallingNotes.length - 1; i >= 0; i--) {
+            let note = fallingNotes[i];
+            note.update();
+            note.draw();
+
+            // 画面外に出たら削除
+            if (note.y > canvas.height) {
+                fallingNotes.splice(i, 1);
+            }
+        }
+        
+        // 判定ライン（鍵盤の上端）
+        ctx.strokeStyle = '#aaa';
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height - keyHeight);
+        ctx.lineTo(canvas.width, canvas.height - keyHeight);
+        ctx.stroke();
+
+        requestAnimationFrame(draw);
+    }
+
+    // --- 入力イベント ---
+    window.addEventListener('keydown', (e) => {
+        initAudio(); // 最初のインタラクションでオーディオ有効化
+        const index = keys.indexOf(e.key.toLowerCase());
+        if (index !== -1 && !activeKeys[index]) {
+            activeKeys[index] = true;
+            playTone(frequencies[index]);
+            
+            // 簡易的なヒット判定（視覚効果のみ）
+            // 本来はここでfallingNotesのy座標と判定ラインを比較してスコア計算を行う
+        }
+    });
+
+    window.addEventListener('keyup', (e) => {
+        const index = keys.indexOf(e.key.toLowerCase());
+        if (index !== -1) {
+            activeKeys[index] = false;
+        }
+    });
+    
+    // クリックでもオーディオ初期化
+    window.addEventListener('click', initAudio);
+
+    // ループ開始
+    draw();
+
+</script>
+</body>
+</html>
